@@ -42,6 +42,14 @@ constantly while shipping an Android app, without leaving a GUI.
   alongside a quick-actions grid: navigation keys, rotation,
   density/size presets, and dumpsys shortcuts.
 
+- **AI, optional and off by default** — an *agent bridge* (a local MCP
+  server) lets Claude Code, Codex, OpenCode or any MCP client read logcat
+  live, take screenshots, inspect the UI tree and, only if you allow it, tap,
+  type and run shell commands. A *built-in assistant* explains errors in
+  Logcat, suggests shell commands and answers questions, using a local model
+  through Ollama or your own Claude or OpenAI-compatible API key. No new
+  dependencies, and nothing runs until you switch it on.
+
 ## Screenshots
 
 | | |
@@ -136,6 +144,71 @@ The bundle is written to `build/linux/x64/release/bundle/` on an x86-64
 machine and to `build/linux/arm64/release/bundle/` on an ARM64 one — run
 `droid_deck` inside it. Flutter cannot cross-compile the Linux desktop target,
 so build on a machine of the architecture you want.
+
+## AI (optional)
+
+DroidDeck works fully without AI. Everything below is **off by default**:
+nothing listens on a port and nothing connects anywhere until you turn it
+on in **Settings → AI**.
+
+### Agent bridge: let a coding agent drive the phone
+
+Turn on **Agent bridge (MCP)** and DroidDeck serves the
+[Model Context Protocol](https://modelcontextprotocol.io) at
+`http://127.0.0.1:8765/mcp`. It listens on loopback only, requires the
+bearer token shown in Settings, and rejects requests from web pages. Settings
+shows a ready-to-copy config with your token filled in. For Claude Code:
+
+```sh
+claude mcp add --transport http droiddeck http://127.0.0.1:8765/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.droiddeck]
+url = "http://127.0.0.1:8765/mcp"
+http_headers = { "Authorization" = "Bearer <token>" }
+```
+
+OpenCode (`opencode.json`):
+
+```json
+{ "mcp": { "droiddeck": { "type": "remote", "url": "http://127.0.0.1:8765/mcp",
+  "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+| Tier | Tools | Enabled |
+|---|---|---|
+| Read | `list_devices`, `device_info`, `logcat_read`, `logcat_crashes`, `screenshot`, `ui_tree`, `list_packages`, `list_files`, `dumpsys` | whenever the bridge is on |
+| Control | `tap`, `swipe`, `type_text`, `key`, `launch_app`, `stop_app`, `open_url` | **Allow device control** |
+| Shell | `shell`, `install_apk`, `uninstall_app`, `clear_app_data` | **Allow shell commands** |
+
+`logcat_read` follows the log in real time: each call returns a `cursor` to
+pass back as `since`, and `wait_ms` long-polls until a matching line
+arrives. Filters cover priority, tag, text and package. `ui_tree` returns a
+compact list of on-screen elements with centre points, so an agent can tap
+without a screenshot. Screenshots are downscaled to 720 px wide by default
+to save tokens. While the bridge is on, an app-bar chip shows what the
+agent last did, and Settings keeps an activity log.
+
+### Built-in assistant
+
+Turn on **Built-in assistant** and pick a provider:
+
+- **Ollama (local)**: nothing leaves your computer. Install
+  [Ollama](https://ollama.com) and `ollama pull llama3.2` (or set any model
+  you have).
+- **Claude API**: your own key (or `ANTHROPIC_API_KEY`).
+- **OpenAI-compatible**: any `/v1/chat/completions` server, such as
+  LM Studio, llama.cpp, OpenRouter or OpenAI.
+
+This adds an **Assistant** tab (chat, optionally with device info and recent
+errors as context), an **Explain errors** button in Logcat, and a
+**Command helper** in Shell. Suggested commands are typed into the terminal
+for you to review; they never run on their own. API keys are kept in
+DroidDeck's local settings file.
 
 ## Wireless debugging: connecting a phone
 
