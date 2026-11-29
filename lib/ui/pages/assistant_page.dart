@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
@@ -178,16 +179,23 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
           padding: const EdgeInsets.all(12),
           child: Row(children: [
             Expanded(
-              child: TextField(
-                key: const ValueKey('assistant.input'),
-                controller: _input,
-                onSubmitted: (_) => _send(),
-                minLines: 1,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  hintText: 'Message',
+              // Multi-line fields turn Enter into a newline; take Enter here
+              // so it sends, and let Shift+Enter through for a new line.
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.enter): _send,
+                  const SingleActivator(LogicalKeyboardKey.numpadEnter): _send,
+                },
+                child: TextField(
+                  key: const ValueKey('assistant.input'),
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    hintText: 'Message (Enter to send, Shift+Enter for a new line)',
+                  ),
                 ),
               ),
             ),
