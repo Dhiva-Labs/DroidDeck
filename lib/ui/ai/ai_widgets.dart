@@ -87,13 +87,7 @@ class _AiAnswerDialogState extends State<_AiAnswerDialog> {
     super.dispose();
   }
 
-  String get _firstLine {
-    for (final l in _buf.toString().split('\n')) {
-      final t = l.trim().replaceAll(RegExp(r'^`+|`+$'), '').trim();
-      if (t.isNotEmpty && !t.startsWith('```')) return t;
-    }
-    return '';
-  }
+  String get _firstLine => firstCommandLine(_buf.toString());
 
   @override
   Widget build(BuildContext context) {
@@ -149,6 +143,18 @@ class _AiAnswerDialogState extends State<_AiAnswerDialog> {
       ],
     );
   }
+}
+
+/// The command in a model reply: its first non-empty line, skipping code
+/// fences (```bash) and stripping inline backticks.
+String firstCommandLine(String reply) {
+  for (final l in reply.split(RegExp(r'[\r\n]'))) {
+    final raw = l.trim();
+    if (raw.startsWith('```')) continue;
+    final t = raw.replaceAll(RegExp(r'^`+|`+$'), '').trim();
+    if (t.isNotEmpty) return t;
+  }
+  return '';
 }
 
 /// Picks the log lines worth sending: warnings and above from the recent

@@ -58,6 +58,13 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
     'Settings': SettingsPage(),
   };
 
+  // IndexedStack wraps each child in an unkeyed Visibility, so plain keys
+  // never reach its children; GlobalKeys move a page's state when the
+  // Assistant tab appears or disappears before it.
+  final _pageKeys = {
+    for (final l in _pages.keys) l: GlobalKey(debugLabel: l),
+  };
+
   void _go(String label) => setState(() => _tab = label);
 
   @override
@@ -112,11 +119,10 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
                 Expanded(
                   child: IndexedStack(
                     index: index,
-                    // Keyed so toggling the Assistant tab doesn't rebuild the
-                    // pages after it (Settings would lose unsaved edits).
                     children: [
                       for (final s in sections)
-                        KeyedSubtree(key: ValueKey(s.label), child: _pages[s.label]!),
+                        KeyedSubtree(
+                            key: _pageKeys[s.label]!, child: _pages[s.label]!),
                     ],
                   ),
                 ),

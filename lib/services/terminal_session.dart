@@ -10,6 +10,12 @@ import 'adb_service.dart';
 
 const _utf8Lenient = Utf8Decoder(allowMalformed: true);
 
+/// Makes text safe to type at a shell prompt without running anything:
+/// every control character (CR and LF act as Enter, ^C, ^U, escape
+/// sequences…) becomes a space.
+String promptSafe(String text) =>
+    text.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+
 /// Owns one interactive `adb shell` session running in a real pseudo-
 /// terminal, for one device. The [xterm.Terminal] is created and owned here
 /// (not by the page) so its scrollback survives widget rebuilds; the page
@@ -90,7 +96,7 @@ class TerminalSession extends ChangeNotifier {
   /// Types [text] at the prompt without pressing Enter, so the user
   /// reviews it first.
   void insert(String text) {
-    _pty?.write(Uint8List.fromList(utf8.encode(text.replaceAll('\n', ' '))));
+    _pty?.write(Uint8List.fromList(utf8.encode(promptSafe(text))));
   }
 
   void _onTerminalOutput(String data) {

@@ -29,6 +29,10 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
   StreamSubscription<String>? _sub;
   AiClient? _client;
 
+  /// Bumped by every send and stop, so a send whose context fetch finishes
+  /// after Stop is dropped.
+  int _gen = 0;
+
   @override
   void dispose() {
     _sub?.cancel();
@@ -68,7 +72,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
       _error = null;
       _streaming = '';
     });
+    final gen = ++_gen;
     final ctx = await _context();
+    if (!mounted || gen != _gen) return;
     final system = ctx.isEmpty ? AiPrompts.chat : '${AiPrompts.chat}\n\n$ctx';
     _client?.close();
     final client = _client = AiClient(ref.read(aiSettingsProvider));
@@ -92,7 +98,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
   }
 
   void _stop() {
+    _gen++;
     _sub?.cancel();
+    _sub = null;
+    _client?.close(); // aborts the HTTP request, not just our listener
+    _client = null;
     setState(_finish);
   }
 

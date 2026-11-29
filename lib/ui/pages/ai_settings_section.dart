@@ -71,7 +71,7 @@ class _AiSettingsSectionState extends ConsumerState<AiSettingsSection> {
       await for (final t in client.chat(
           system: 'Reply with the single word: ready',
           messages: const [AiMessage('user', 'ping')],
-          maxTokens: 50)) {
+          maxTokens: 2000)) {
         buf.write(t);
       }
       _testResult = 'OK — model replied: ${buf.toString().trim()}';
@@ -339,10 +339,12 @@ class _AiSettingsSectionState extends ConsumerState<AiSettingsSection> {
                     DropdownMenuItem(value: p, child: Text(p.label)),
                 ],
                 onChanged: (p) {
-                  if (p == null) return;
+                  if (p == null || p == s.provider) return;
+                  // A key belongs to one provider: never send it to another.
                   _baseUrl.clear();
                   _model.clear();
-                  _set(s.copyWith(provider: p, baseUrl: '', model: ''));
+                  _key.clear();
+                  _set(s.copyWith(provider: p, baseUrl: '', model: '', apiKey: ''));
                 },
               ),
               const SizedBox(height: 12),

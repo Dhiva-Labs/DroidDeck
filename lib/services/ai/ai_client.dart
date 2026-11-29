@@ -37,7 +37,7 @@ class AiClient {
   Stream<String> chat({
     required String system,
     required List<AiMessage> messages,
-    int maxTokens = 4096,
+    int maxTokens = 16000,
   }) async* {
     final model = settings.effectiveModel;
     if (model.isEmpty) throw AiException('Set a model in Settings → AI.');
@@ -54,7 +54,12 @@ class AiClient {
             ],
           },
           const {},
-          (j) => (j['message'] as Map?)?['content'] as String?,
+          (j) {
+            if (j['done'] == true && j['done_reason'] == 'length') {
+              throw AiException(_cutOff);
+            }
+            return (j['message'] as Map?)?['content'] as String?;
+          },
         );
       case AiProvider.anthropic:
         final key = settings.apiKey.trim().isNotEmpty
@@ -81,12 +86,12 @@ class AiClient {
             'anthropic-beta': 'server-side-fallback-2026-07-01',
           },
           (j) {
-            if (j['type'] == 'error') {
-              throw AiException('${(j['error'] as Map?)?['message'] ?? j}');
-            }
-            if (j['type'] == 'message_delta' &&
-                (j['delta'] as Map?)?['stop_reason'] == 'refusal') {
-              throw AiException('The model declined this request.');
+            if (j['type'] == 'message_delta') {
+              final stop = (j['delta'] as Map?)?['stop_reason'];
+              if (stop == 'refusal') {
+                throw AiException('The model declined this request.');
+              }
+              if (stop == 'max_tokens') throw AiException(_cutOff);
             }
             final d = j['delta'];
             if (j['type'] == 'content_block_delta' &&
@@ -103,10 +108,11 @@ class AiClient {
             : (Platform.environment['OPENAI_API_KEY'] ?? '');
         yield* _sse(
           _join('/chat/completions'),
+          // No max_tokens: OpenAI's reasoning models reject it, and other
+          // compatible servers apply their own limit.
           {
             'model': model,
             'stream': true,
-            'max_tokens': maxTokens,
             'messages': [
               {'role': 'system', 'content': system},
               for (final m in messages) {'role': m.role, 'content': m.content},
@@ -116,8 +122,13 @@ class AiClient {
           (j) {
             final choices = j['choices'];
             if (choices is List && choices.isNotEmpty) {
-              return ((choices.first as Map)['delta'] as Map?)?['content']
-                  as String?;
+              final c = choices.first as Map;
+              final finish = c['finish_reason'];
+              if (finish == 'error') {
+                throw AiException('The server reported an error mid-reply.');
+              }
+              if (finish == 'length') throw AiException(_cutOff);
+              return (c['delta'] as Map?)?['content'] as String?;
             }
             return null;
           },
@@ -175,14 +186,24 @@ class AiClient {
         (Object e) => throw _friendly(e, url));
     await for (final line
         in res.transform(utf8.decoder).transform(const LineSplitter())) {
+      if (line.startsWith('error:')) {
+        throw AiException(line.substring(6).trim());
+      }
       if (!line.startsWith('data:')) continue;
       final data = line.substring(5).trim();
       if (data.isEmpty || data == '[DONE]') continue;
       final j = jsonDecode(data);
+      if (j is Map && j['error'] != null) {
+        final e = j['error'];
+        throw AiException('${e is Map ? (e['message'] ?? e) : e}');
+      }
       final t = j is Map ? pick(j) : null;
       if (t != null && t.isNotEmpty) yield t;
     }
   }
+
+  static const _cutOff =
+      'The reply was cut off: the model hit its output limit.';
 
   Object _friendly(Object e, String url) {
     if (e is SocketException) {
