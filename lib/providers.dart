@@ -257,6 +257,10 @@ Future<Uint8List> _scalePng(Uint8List png, int maxWidth) async {
   return data == null ? png : data.buffer.asUint8List();
 }
 
+/// Completes once the previous bridge has let go of its port, so a restart
+/// on the same port (New token) never races the old socket.
+Future<void> _bridgeClosed = Future.value();
+
 /// The agent bridge: null while disabled. Restarted only when the port or
 /// token changes; permission switches apply live.
 final agentBridgeProvider = Provider<McpServer?>((ref) {
@@ -287,9 +291,8 @@ final agentBridgeProvider = Provider<McpServer?>((ref) {
     },
   );
   ref.onDispose(() {
-    server.stop();
-    server.dispose();
+    _bridgeClosed = server.stop().whenComplete(server.dispose);
   });
-  unawaited(server.start());
+  unawaited(_bridgeClosed.then((_) => server.start()));
   return server;
 });

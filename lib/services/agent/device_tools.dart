@@ -78,6 +78,34 @@ const keyNames = {
   'SLEEP': 223,
 };
 
+/// Arguments that only select what `dumpsys` prints. Anything else is
+/// refused: services such as battery and deviceidle treat other arguments
+/// as commands (`battery set level 1`, `deviceidle force-idle`).
+const dumpsysReadOnlyWords = {
+  '-a',
+  'top',
+  'activities',
+  'services',
+  'processes',
+  'recents',
+  'broadcasts',
+  'providers',
+  'intents',
+  'displays',
+  'windows',
+  'lastanr',
+  'framestats',
+};
+
+/// A service name, then only package names or [dumpsysReadOnlyWords].
+bool isReadOnlyDumpsys(String svc) {
+  final parts = svc.trim().split(RegExp(r'\s+'));
+  if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(parts.first)) return false;
+  return parts
+      .skip(1)
+      .every((p) => dumpsysReadOnlyWords.contains(p) || _pkgName.hasMatch(p));
+}
+
 /// Escapes text for `input text`: spaces become %s, then shell-quote.
 String inputTextArg(String text) => shQuote(text.replaceAll(' ', '%s'));
 
@@ -105,9 +133,22 @@ String _fmtLine(LogLine l) => l.raw;
 
 List<McpTool> buildDeviceTools(DeviceToolDeps d) {
   Future<String> serialOf(Map<String, Object?> a) async {
-    final s = a['serial'];
-    if (s is String && s.trim().isNotEmpty) return s.trim();
     final devices = await d.adb.listDevices();
+    final s = a['serial'];
+    if (s is String && s.trim().isNotEmpty) {
+      // Checked up front: for a serial adb doesn't know, commands such as
+      // `adb -s X logcat` print "waiting for device" and block forever.
+      final want = s.trim();
+      final match = devices.where((x) => x.serial == want).toList();
+      if (match.isEmpty) {
+        throw AdbException('no device "$want" is connected; see list_devices');
+      }
+      if (match.first.state != DeviceState.device) {
+        throw AdbException(
+            'device "$want" is ${match.first.stateRaw}, not ready for commands');
+      }
+      return want;
+    }
     final online =
         devices.where((x) => x.state == DeviceState.device).toList();
     final sel = d.selectedSerial();
@@ -189,7 +230,9 @@ List<McpTool> buildDeviceTools(DeviceToolDeps d) {
           'lines newer than `since` plus a `cursor`; pass the cursor back as '
           '`since` on the next call to follow the log in real time. Set '
           '`wait_ms` to long-poll until a matching line arrives. The first '
-          'call includes about 300 lines of recent history.',
+          'call includes about 300 lines of recent history. The reply names '
+          'the device it read, and a `note:` line warns when lines may be '
+          'missing since the cursor.',
       properties: {
         ..._serialProp,
         'since': _int('Cursor from the previous call; 0 for recent history.'),
@@ -228,10 +271,13 @@ List<McpTool> buildDeviceTools(DeviceToolDeps d) {
               pid: pid,
               limit: _intArg(a, 'limit', def: 200, min: 1, max: 1000),
             );
-        final head = 'cursor: ${r.cursor}  lines: ${r.lines.length}'
+        final head = 'serial: $s  cursor: ${r.cursor}  lines: ${r.lines.length}'
             '${r.truncated ? ' (older matches dropped; raise limit or narrow filters)' : ''}';
-        return McpResult.text(
-            [head, ...r.lines.map(_fmtLine)].join('\n'));
+        return McpResult.text([
+          head,
+          if (r.gap != null) 'note: ${r.gap}',
+          ...r.lines.map(_fmtLine),
+        ].join('\n'));
       },
     ),
     McpTool(
@@ -362,12 +408,15 @@ List<McpTool> buildDeviceTools(DeviceToolDeps d) {
       },
       required: ['service'],
       run: (a) async {
-        final s = await serialOf(a);
         final svc = '${a['service'] ?? ''}'.trim();
-        if (!RegExp(r'^[A-Za-z0-9_.\- ]+$').hasMatch(svc)) {
-          throw AdbException('service may only contain letters, digits, '
-              'spaces, dots, dashes and underscores');
+        if (!isReadOnlyDumpsys(svc)) {
+          throw AdbException('dumpsys is read-only here: give a service '
+              'name, optionally followed by package names or any of '
+              '${dumpsysReadOnlyWords.join(', ')}. Some services treat other '
+              'arguments as commands that change the device; use the shell '
+              'tool for those.');
         }
+        final s = await serialOf(a);
         final r = await d.adb.shell(s, 'dumpsys $svc',
             timeout: const Duration(seconds: 20));
         var out = r.stdout.isNotEmpty ? r.stdout : r.error;

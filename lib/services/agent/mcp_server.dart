@@ -46,9 +46,18 @@ class McpTool {
     this.required = const [],
   });
 
+  /// Every tool is listed whatever the switches say: the server can't tell
+  /// connected clients the list changed, so a tier switched on later would
+  /// otherwise stay invisible until they reconnect. Calls are gated instead.
   Map<String, Object?> toJson() => {
         'name': name,
-        'description': description,
+        'description': switch (tier) {
+          ToolTier.read => description,
+          ToolTier.control =>
+            '$description Needs "Allow device control" in DroidDeck.',
+          ToolTier.shell =>
+            '$description Needs "Allow shell commands" in DroidDeck.',
+        },
         'inputSchema': {
           'type': 'object',
           'properties': properties,
@@ -97,6 +106,7 @@ class McpServer extends ChangeNotifier {
   });
 
   HttpServer? _http;
+  bool _disposed = false;
   String? error;
   int clients = 0;
   String? lastClient;
@@ -105,7 +115,7 @@ class McpServer extends ChangeNotifier {
   bool get running => _http != null;
 
   Future<void> start() async {
-    if (_http != null) return;
+    if (_http != null || _disposed) return;
     try {
       _http = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
       error = null;
@@ -114,20 +124,30 @@ class McpServer extends ChangeNotifier {
     } catch (e) {
       error = 'could not listen on 127.0.0.1:$port ($e)';
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<void> stop() async {
     final h = _http;
     _http = null;
     await h?.close(force: true);
-    notifyListeners();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   void _log(String tool, String summary, bool ok) {
     activity.insert(0, AgentActivity(DateTime.now(), tool, summary, ok));
     if (activity.length > maxLog) activity.removeLast();
-    notifyListeners();
+    _notify();
   }
 
   static bool _loopbackOrigin(String origin) {
@@ -241,10 +261,7 @@ class McpServer extends ChangeNotifier {
         return isNotification ? null : _ok(id, {});
       case 'tools/list':
         return _ok(id, {
-          'tools': [
-            for (final t in tools)
-              if (permits(t.tier)) t.toJson(),
-          ],
+          'tools': [for (final t in tools) t.toJson()],
         });
       case 'tools/call':
         return _ok(id, (await callTool(params)).toJson());
