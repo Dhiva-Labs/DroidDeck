@@ -8,6 +8,10 @@ import 'package:droid_deck/services/agent/mcp_server.dart';
 import 'package:droid_deck/services/agent/ui_tree.dart';
 import 'package:droid_deck/services/ai/ai_client.dart';
 import 'package:droid_deck/services/ai_settings.dart';
+import 'package:droid_deck/services/app_manager.dart';
+import 'package:droid_deck/services/file_explorer.dart';
+import 'package:droid_deck/services/terminal_session.dart';
+import 'package:droid_deck/ui/ai/ai_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 McpServer _server({
@@ -79,21 +83,17 @@ void main() {
           isNull);
     });
 
-    test('tools/list hides tiers that are switched off', () async {
-      var control = false;
-      final s = _server()..permits = (t) => t == ToolTier.read || control;
-      Future<List<String>> names() async {
-        final r = await s.handleMessage(
-            {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'});
-        return [
-          for (final t in (r!['result'] as Map)['tools'] as List)
-            (t as Map)['name'] as String,
-        ];
-      }
-
-      expect(await names(), ['echo', 'boom']);
-      control = true;
-      expect(await names(), ['echo', 'poke', 'boom']);
+    test('tools/list lists every tool; gated ones name their switch',
+        () async {
+      final s = _server(); // control off
+      final r = await s
+          .handleMessage({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'});
+      final tools = [
+        for (final t in (r!['result'] as Map)['tools'] as List) t as Map,
+      ];
+      expect(tools.map((t) => t['name']), ['echo', 'poke', 'boom']);
+      expect(tools[0]['description'], 'echo');
+      expect(tools[1]['description'], contains('Allow device control'));
     });
 
     test('blocked and failing calls come back as tool errors', () async {
@@ -221,6 +221,134 @@ void main() {
       expect(r.truncated, isTrue);
       expect(r.lines.last.message, 'later');
     });
+
+    test('lines dropped after the cursor are flagged', () async {
+      final tap = LogTap(AdbService(), 's');
+      tap.add(lines[0]);
+      final c = (await tap.read(start: false)).cursor;
+      for (var i = 0; i < LogTap.capacity + 1; i++) {
+        tap.add(lines[1]);
+      }
+      final r = await tap.read(start: false, since: c);
+      expect(r.gap, contains('dropped'));
+      expect((await tap.read(start: false, since: r.cursor)).gap, isNull);
+    });
+
+    test('a failed logcat is an error, not an empty read', () async {
+      final tap = LogTap(AdbService(), 'gone')
+        ..error = "logcat exited (code 1): error: device 'gone' not found";
+      await expectLater(
+          tap.read(start: false),
+          throwsA(isA<AdbException>()
+              .having((e) => e.message, 'message', contains('not found'))));
+    });
+
+    test('cursors are shared across devices', () async {
+      final reg = LogTapRegistry(AdbService());
+      final a = reg.forSerial('a'), b = reg.forSerial('b');
+      b.add(lines[0]); // b's history, before the cursor
+      a.add(lines[1]);
+      final c = (await a.read(start: false)).cursor;
+      b.add(lines[2]); // after the cursor
+      final r = await b.read(start: false, since: c);
+      expect(r.lines.single.raw, lines[2]);
+      expect(r.cursor, greaterThan(c));
+    });
+
+    test('concurrent first reads start a single logcat', () async {
+      final dir = await Directory.systemTemp.createTemp('dd-fake-adb');
+      addTearDown(() => dir.delete(recursive: true));
+      final starts = File('${dir.path}/starts');
+      final adb = File('${dir.path}/adb')
+        ..writeAsStringSync('#!/bin/sh\n'
+            'echo start >> "${starts.path}"\n'
+            'for i in 1 2 3; do echo "11-30 10:00:00.000  1  1 I Fake: tick"; done\n'
+            'exec sleep 600\n');
+      await Process.run('chmod', ['+x', adb.path]);
+      final tap = LogTap(AdbService()..configure(adb.path), 'emulator-5554');
+      addTearDown(tap.stop);
+      final rs = await Future.wait([tap.read(), tap.read()]);
+      expect(rs.every((r) => r.lines.length == 3), isTrue);
+      expect(starts.readAsLinesSync(), hasLength(1));
+    });
+  });
+
+  group('device tools', () {
+    test('dumpsys accepts only read-only arguments', () async {
+      for (final ok in [
+        'battery',
+        'activity top',
+        'meminfo com.example.app',
+        'gfxinfo com.example.app framestats',
+        'window displays',
+        'package com.android.settings',
+      ]) {
+        expect(isReadOnlyDumpsys(ok), isTrue, reason: ok);
+      }
+      for (final bad in [
+        'battery set level 1',
+        'battery unplug',
+        'battery reset',
+        'deviceidle force-idle',
+        'deviceidle whitelist -com.whatsapp',
+        'batterystats --reset',
+        'procstats --clear',
+        'gfxinfo com.example.app reset',
+        'battery; reboot',
+        '--checkin',
+      ]) {
+        expect(isReadOnlyDumpsys(bad), isFalse, reason: bad);
+      }
+      final adb = AdbService();
+      final tool = buildDeviceTools(DeviceToolDeps(
+        adb: adb,
+        apps: AppManagerService(adb),
+        files: FileExplorerService(adb),
+        taps: LogTapRegistry(adb),
+        selectedSerial: () => null,
+      )).firstWhere((t) => t.name == 'dumpsys');
+      await expectLater(
+          tool.run({'serial': 'x', 'service': 'battery set level 1'}),
+          throwsA(isA<AdbException>()
+              .having((e) => e.message, 'message', contains('read-only'))));
+    });
+
+    test('an unknown or offline serial is refused before adb runs', () async {
+      final dir = await Directory.systemTemp.createTemp('dd-fake-adb');
+      addTearDown(() => dir.delete(recursive: true));
+      final adbPath = '${dir.path}/adb';
+      File(adbPath).writeAsStringSync('#!/bin/sh\n'
+          'case "\$1" in devices) printf "List of devices attached\\n'
+          'emulator-5554\\tdevice product:p model:m device:d\\n'
+          'R5CT\\toffline\\n";; *) exit 9;; esac\n');
+      await Process.run('chmod', ['+x', adbPath]);
+      final adb = AdbService()..configure(adbPath);
+      final tool = buildDeviceTools(DeviceToolDeps(
+        adb: adb,
+        apps: AppManagerService(adb),
+        files: FileExplorerService(adb),
+        taps: LogTapRegistry(adb),
+        selectedSerial: () => null,
+      )).firstWhere((t) => t.name == 'logcat_read');
+      await expectLater(
+          tool.run({'serial': 'bogus'}),
+          throwsA(isA<AdbException>()
+              .having((e) => e.message, 'message', contains('no device'))));
+      await expectLater(
+          tool.run({'serial': 'R5CT'}),
+          throwsA(isA<AdbException>()
+              .having((e) => e.message, 'message', contains('offline'))));
+    });
+
+    test('suggested commands never carry an Enter', () {
+      expect(promptSafe('pm clear com.x\r# review'), 'pm clear com.x # review');
+      expect(promptSafe('a\nb\x03\x1b[2Jc'), 'a b  [2Jc');
+      expect(firstCommandLine('```bash\npm list packages -3\n```\nLists apps.'),
+          'pm list packages -3');
+      expect(firstCommandLine('`df -h /sdcard`\nShows space.'), 'df -h /sdcard');
+      expect(firstCommandLine('pm clear com.x\r# lists apps\nmore'),
+          'pm clear com.x');
+    });
   });
 
   group('helpers', () {
@@ -265,7 +393,7 @@ void main() {
         // Bodies must carry a length: small local servers can't read
         // chunked request bodies.
         expect(req.contentLength, greaterThan(0));
-        await utf8.decoder.bind(req).join();
+        final body = await utf8.decoder.bind(req).join();
         final res = req.response;
         switch (req.uri.path) {
           case '/api/chat':
@@ -280,7 +408,21 @@ void main() {
                 'event: content_block_delta\ndata: {"type":"content_block_delta",'
                 '"index":0,"delta":{"type":"text_delta","text":"there"}}\n\n'
                 'event: message_stop\ndata: {"type":"message_stop"}\n\n');
+          case '/err/chat/completions':
+            res.write('data: {"choices":[{"delta":{"content":"par"}}]}\n\n'
+                'data: {"error":{"message":"Provider disconnected"},'
+                '"choices":[{"delta":{"content":""},"finish_reason":"error"}]}\n\n');
+          case '/cut/v1/messages':
+            res.write('event: content_block_delta\ndata: {"type":"content_block_delta",'
+                '"index":0,"delta":{"type":"text_delta","text":"Hal"}}\n\n'
+                'event: message_delta\ndata: {"type":"message_delta",'
+                '"delta":{"stop_reason":"max_tokens"}}\n\n');
           case '/v1/chat/completions':
+            if ((jsonDecode(body) as Map).containsKey('max_tokens')) {
+              res.statusCode = 400;
+              res.write('{"error":{"message":"max_tokens is not supported"}}');
+              break;
+            }
             res.write('data: {"choices":[{"delta":{"content":"O"}}]}\n\n'
                 'data: {"choices":[{"delta":{"content":"K"}}]}\n\n'
                 'data: [DONE]\n\n');
@@ -328,6 +470,25 @@ void main() {
           await run(AiSettings(
               provider: AiProvider.openai, baseUrl: '$base/v1', model: 'm')),
           'OK');
+    });
+
+    test('an error inside a 200 stream surfaces', () async {
+      await expectLater(
+          run(AiSettings(
+              provider: AiProvider.openai, baseUrl: '$base/err', model: 'm')),
+          throwsA(isA<AiException>().having(
+              (e) => e.message, 'message', contains('Provider disconnected'))));
+    });
+
+    test('a cut-off Claude reply is an error', () async {
+      await expectLater(
+          run(AiSettings(
+              provider: AiProvider.anthropic,
+              baseUrl: '$base/cut',
+              model: 'm',
+              apiKey: 'k')),
+          throwsA(isA<AiException>()
+              .having((e) => e.message, 'message', contains('cut off'))));
     });
 
     test('http errors surface the server message', () async {
