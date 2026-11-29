@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'models/adb_device.dart';
 import 'models/fs_entry.dart';
 import 'services/adb_service.dart';
+import 'services/agent/device_tools.dart';
+import 'services/agent/log_tap.dart';
+import 'services/agent/mcp_server.dart';
+import 'services/ai_settings.dart';
 import 'services/app_manager.dart';
 import 'services/file_explorer.dart';
 import 'services/portal_file_picker.dart';
@@ -19,6 +24,9 @@ import 'services/settings_repo.dart';
 import 'services/terminal_session.dart';
 import 'services/tool_locator.dart';
 import 'services/wireless_service.dart';
+
+/// Shown to MCP clients; keep in step with pubspec.yaml.
+const appVersion = '1.0.4';
 
 /// Overridden with the real instance in main().
 final settingsRepoProvider =
@@ -216,4 +224,72 @@ final selectedDeviceProvider = Provider<AdbDevice?>((ref) {
     if (d.serial == serial) return d;
   }
   return null;
+});
+
+// --------------------------------------------------------------------- AI
+
+/// AI settings; every feature in here is off until the user turns it on.
+class AiSettingsNotifier extends Notifier<AiSettings> {
+  @override
+  AiSettings build() => AiSettings.load(ref.read(settingsRepoProvider).prefs);
+
+  Future<void> update(AiSettings next) async {
+    state = next;
+    await next.save(ref.read(settingsRepoProvider).prefs);
+  }
+}
+
+final aiSettingsProvider =
+    NotifierProvider<AiSettingsNotifier, AiSettings>(AiSettingsNotifier.new);
+
+final logTapRegistryProvider = Provider<LogTapRegistry>((ref) {
+  final r = LogTapRegistry(ref.watch(adbServiceProvider));
+  ref.onDispose(r.dispose);
+  return r;
+});
+
+Future<Uint8List> _scalePng(Uint8List png, int maxWidth) async {
+  final codec = await ui.instantiateImageCodec(png, targetWidth: maxWidth);
+  final frame = await codec.getNextFrame();
+  final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+  frame.image.dispose();
+  codec.dispose();
+  return data == null ? png : data.buffer.asUint8List();
+}
+
+/// The agent bridge: null while disabled. Restarted only when the port or
+/// token changes; permission switches apply live.
+final agentBridgeProvider = Provider<McpServer?>((ref) {
+  final enabled = ref.watch(aiSettingsProvider.select((s) => s.bridgeEnabled));
+  if (!enabled) return null;
+  final port = ref.watch(aiSettingsProvider.select((s) => s.bridgePort));
+  final token = ref.watch(aiSettingsProvider.select((s) => s.bridgeToken));
+  final tools = buildDeviceTools(DeviceToolDeps(
+    adb: ref.watch(adbServiceProvider),
+    apps: ref.watch(appManagerProvider),
+    files: ref.watch(fileExplorerProvider),
+    taps: ref.watch(logTapRegistryProvider),
+    selectedSerial: () => ref.read(selectedSerialProvider),
+    scalePng: _scalePng,
+  ));
+  final server = McpServer(
+    tools: tools,
+    token: token,
+    port: port,
+    version: appVersion,
+    permits: (tier) {
+      final s = ref.read(aiSettingsProvider);
+      return switch (tier) {
+        ToolTier.read => true,
+        ToolTier.control => s.bridgeAllowControl,
+        ToolTier.shell => s.bridgeAllowShell,
+      };
+    },
+  );
+  ref.onDispose(() {
+    server.stop();
+    server.dispose();
+  });
+  unawaited(server.start());
+  return server;
 });

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/log_line.dart';
 import '../../providers.dart';
 import '../../services/logcat_controller.dart';
+import '../ai/ai_widgets.dart';
 
 const _mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.0);
 
@@ -122,6 +123,7 @@ class _LogcatPageState extends ConsumerState<LogcatPage> {
                     onPressed: c.viewLength == 0 ? null : () => _export(c),
                     icon: const Icon(Icons.download_outlined),
                   ),
+                  ExplainLogsButton(controller: c),
                   SegmentedButton<int>(
                     key: const ValueKey('logcat.priority'),
                     segments: [

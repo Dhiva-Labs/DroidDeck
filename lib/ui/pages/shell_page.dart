@@ -6,6 +6,7 @@ import 'package:xterm/xterm.dart';
 
 import '../../providers.dart';
 import '../../services/terminal_session.dart';
+import '../ai/ai_widgets.dart';
 
 /// A terminal palette built from the app's own [ColorScheme] so the shell
 /// tab reads as part of DroidDeck rather than a bolted-on widget — the
@@ -123,6 +124,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
             children: [
               Text('Quick actions', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),
+              const ShellAiCard(),
               if (serial == null) ...[
                 _noDeviceHint(scheme),
                 const SizedBox(height: 12),

@@ -87,6 +87,12 @@ class TerminalSession extends ChangeNotifier {
     start();
   }
 
+  /// Types [text] at the prompt without pressing Enter, so the user
+  /// reviews it first.
+  void insert(String text) {
+    _pty?.write(Uint8List.fromList(utf8.encode(text.replaceAll('\n', ' '))));
+  }
+
   void _onTerminalOutput(String data) {
     _pty?.write(Uint8List.fromList(utf8.encode(data)));
   }
