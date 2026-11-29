@@ -131,7 +131,11 @@ class AiClient {
     final req = await _http.postUrl(uri);
     req.headers.contentType = ContentType.json;
     headers.forEach(req.headers.set);
-    req.add(utf8.encode(jsonEncode(body)));
+    // A fixed Content-Length rather than chunked encoding: some small local
+    // servers can't read chunked request bodies.
+    final bytes = utf8.encode(jsonEncode(body));
+    req.contentLength = bytes.length;
+    req.add(bytes);
     final res = await req.close();
     if (res.statusCode >= 400) {
       final text = await utf8.decoder.bind(res).join();

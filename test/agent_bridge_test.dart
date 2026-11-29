@@ -262,6 +262,9 @@ void main() {
       fake = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       base = 'http://127.0.0.1:${fake.port}';
       fake.listen((req) async {
+        // Bodies must carry a length: small local servers can't read
+        // chunked request bodies.
+        expect(req.contentLength, greaterThan(0));
         await utf8.decoder.bind(req).join();
         final res = req.response;
         switch (req.uri.path) {
