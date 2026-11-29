@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../services/tool_locator.dart';
+import 'ai_settings_section.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -87,6 +88,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             label: const Text('Save & re-detect'),
           ),
         ),
+        const SizedBox(height: 32),
+        const AiSettingsSection(),
       ],
     );
   }

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **AI, optional and off by default.** Settings has a new AI section with
+  two switches, and nothing runs until one is turned on.
+  - **Agent bridge (MCP):** a loopback-only MCP server (Streamable HTTP,
+    bearer token) for Claude Code, Codex, OpenCode and other MCP clients.
+    Read tools: devices, device info, live logcat with a cursor and
+    long-polling, the crash buffer, screenshots, the UI tree, packages,
+    files and dumpsys. Control tools (taps, swipes, typing, keys, launching
+    apps) and shell tools (any `adb shell` command, install, uninstall,
+    clear data) each need their own switch. An app-bar chip and an activity
+    log show what the agent is doing.
+  - **Built-in assistant:** Ollama, Claude API or any OpenAI-compatible
+    server. Adds an Assistant tab, **Explain errors** in Logcat and a
+    command helper in Shell that types a suggested command without running
+    it.
+- No new dependencies: HTTP, JSON-RPC and streaming use `dart:io`.
+
 ## 1.0.4
 
 ### Fixed

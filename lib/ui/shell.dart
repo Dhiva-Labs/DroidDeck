@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/adb_device.dart';
 import '../providers.dart';
 import 'device_visuals.dart';
+import '../services/agent/mcp_server.dart';
 import 'pages/apps_page.dart';
+import 'pages/assistant_page.dart';
 import 'pages/devices_page.dart';
 import 'pages/files_page.dart';
 import 'pages/logcat_page.dart';
@@ -23,10 +25,15 @@ class DroidDeckShell extends ConsumerStatefulWidget {
 }
 
 class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
-  // Startup tab override for development/screenshot tooling.
-  int _index =
-      int.tryParse(Platform.environment['DROIDDECK_TAB'] ?? '') ?? 0;
+  // Startup tab override for development/screenshot tooling (an index into
+  // the base tabs, which never move).
+  late String _tab = () {
+    final i = int.tryParse(Platform.environment['DROIDDECK_TAB'] ?? '') ?? 0;
+    return _sections[(i >= 0 && i < _sections.length) ? i : 0].label;
+  }();
   bool _scrcpyHintDismissed = false;
+
+  static const _assistant = (icon: Icons.auto_awesome_outlined, label: 'Assistant');
 
   static const _sections = [
     (icon: Icons.devices, label: 'Devices'),
@@ -39,8 +46,40 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
     (icon: Icons.settings_outlined, label: 'Settings'),
   ];
 
+  static const _pages = <String, Widget>{
+    'Devices': DevicesPage(),
+    'Logcat': LogcatPage(),
+    'Apps': AppsPage(),
+    'Files': FilesPage(),
+    'Screen': ScreenPage(),
+    'Wireless': WirelessPage(),
+    'Shell': ShellPage(),
+    'Assistant': AssistantPage(),
+    'Settings': SettingsPage(),
+  };
+
+  // IndexedStack wraps each child in an unkeyed Visibility, so plain keys
+  // never reach its children; GlobalKeys move a page's state when the
+  // Assistant tab appears or disappears before it.
+  final _pageKeys = {
+    for (final l in _pages.keys) l: GlobalKey(debugLabel: l),
+  };
+
+  void _go(String label) => setState(() => _tab = label);
+
   @override
   Widget build(BuildContext context) {
+    final assistantOn =
+        ref.watch(aiSettingsProvider.select((s) => s.assistantEnabled));
+    // The Assistant tab exists only while the assistant is on, just above
+    // Settings.
+    final sections = [
+      ..._sections.take(_sections.length - 1),
+      if (assistantOn) _assistant,
+      _sections.last,
+    ];
+    var index = sections.indexWhere((s) => s.label == _tab);
+    if (index < 0) index = 0;
     return Scaffold(
       appBar: AppBar(
         title: const Row(
@@ -51,9 +90,11 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
             Text('DroidDeck'),
           ],
         ),
-        actions: const [
-          _DeviceSelector(),
-          SizedBox(width: 12),
+        actions: [
+          _AgentBridgeChip(onTap: () => _go('Settings')),
+          const SizedBox(width: 8),
+          const _DeviceSelector(),
+          const SizedBox(width: 12),
         ],
       ),
       body: Column(
@@ -63,11 +104,11 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
             child: Row(
               children: [
                 NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: (i) => setState(() => _index = i),
+                  selectedIndex: index,
+                  onDestinationSelected: (i) => _go(sections[i].label),
                   labelType: NavigationRailLabelType.all,
                   destinations: [
-                    for (final s in _sections)
+                    for (final s in sections)
                       NavigationRailDestination(
                         icon: Icon(s.icon),
                         label: Text(s.label),
@@ -77,16 +118,11 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
                 const VerticalDivider(width: 1, thickness: 1),
                 Expanded(
                   child: IndexedStack(
-                    index: _index,
-                    children: const [
-                      DevicesPage(),
-                      LogcatPage(),
-                      AppsPage(),
-                      FilesPage(),
-                      ScreenPage(),
-                      WirelessPage(),
-                      ShellPage(),
-                      SettingsPage(),
+                    index: index,
+                    children: [
+                      for (final s in sections)
+                        KeyedSubtree(
+                            key: _pageKeys[s.label]!, child: _pages[s.label]!),
                     ],
                   ),
                 ),
@@ -118,7 +154,7 @@ class _DroidDeckShellState extends ConsumerState<DroidDeckShell> {
             text:
                 'adb not found — install Android platform-tools or set its path in Settings.',
             action: TextButton(
-              onPressed: () => setState(() => _index = _sections.length - 1),
+              onPressed: () => _go('Settings'),
               child: const Text('Open Settings'),
             ),
           );
@@ -223,4 +259,49 @@ class _DeviceSelector extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// App-bar indicator shown while the agent bridge is on, so it is never
+/// running unnoticed. Shows the last thing an agent did.
+class _AgentBridgeChip extends ConsumerWidget {
+  final VoidCallback onTap;
+  const _AgentBridgeChip({required this.onTap});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final server = ref.watch(agentBridgeProvider);
+    if (server == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: server,
+      builder: (context, _) {
+        final last = server.activity.isEmpty ? null : server.activity.first;
+        final color = server.error != null
+            ? scheme.error
+            : (server.running ? Colors.greenAccent.shade400 : scheme.outline);
+        return Tooltip(
+          message: server.error ??
+              (last == null
+                  ? 'Agent bridge listening on ${'127.0.0.1:${server.port}'}'
+                  : 'Last: ${last.tool} ${last.summary}'),
+          child: ActionChip(
+            key: const ValueKey('agentBridge.chip'),
+            avatar: Icon(Icons.hub_outlined, size: 16, color: color),
+            label: Text(server.error != null
+                ? 'Agent bridge error'
+                : (last != null && _recent(last)
+                    ? (last.tool == 'connect'
+                        ? 'Agent connected'
+                        : 'Agent: ${last.tool}')
+                    : 'Agent bridge')),
+            visualDensity: VisualDensity.compact,
+            onPressed: onTap,
+          ),
+        );
+      },
+    );
+  }
+
+  static bool _recent(AgentActivity a) =>
+      DateTime.now().difference(a.at) < const Duration(seconds: 30);
 }

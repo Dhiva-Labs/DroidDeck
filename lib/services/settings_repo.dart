@@ -10,6 +10,9 @@ class SettingsRepo {
 
   SettingsRepo(this._prefs);
 
+  /// For self-persisting settings groups such as [AiSettings].
+  SharedPreferences get prefs => _prefs;
+
   String? get adbOverride => _nonEmpty(_prefs.getString(_kAdbOverride));
   String? get scrcpyOverride => _nonEmpty(_prefs.getString(_kScrcpyOverride));
 
