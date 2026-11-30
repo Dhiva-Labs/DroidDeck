@@ -15,7 +15,7 @@ Add an entry on top for the new version. Keep the `~noble<N>` suffix and the
 `noble` series, and raise `<N>` to re-upload the same app version:
 
 ```
-droiddeck (1.0.4~noble1) noble; urgency=medium
+droiddeck (1.1.0~noble1) noble; urgency=medium
 
   * <what changed>
 
@@ -29,7 +29,7 @@ Build from `git archive`, never from the working tree: the tree holds
 deletes `build/`. The vendored tarballs are git-ignored, so copy them in.
 
 ```bash
-V=1.0.4~noble1
+V=1.1.0~noble1
 W=$(mktemp -d)
 git archive --prefix=droiddeck-$V/ HEAD | tar -x -C "$W"
 cp packaging/vendor/*.tar.xz "$W/droiddeck-$V/packaging/vendor/"

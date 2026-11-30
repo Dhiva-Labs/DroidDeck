@@ -1,3 +1,18 @@
+droiddeck (1.1.0~noble1) noble; urgency=medium
+
+  * Optional AI, off by default, in Settings > AI. An agent bridge (a
+    loopback-only MCP server with a bearer token) lets Claude Code, Codex,
+    OpenCode and other MCP clients read live logcat, crashes, screenshots
+    and the UI tree; device control and shell commands each need their own
+    switch. A built-in assistant (Ollama, the Claude API or any
+    OpenAI-compatible server) adds an Assistant tab, Explain errors in
+    Logcat and a command helper in Shell. No new dependencies.
+  * adb no longer outlives DroidDeck. Closing the app, a crash or a kill
+    left adb logcat running and streaming from the phone; every adb now
+    runs under a watchdog that stops it when the app goes away.
+
+ -- Dhiva Labs <dhivakar1010@gmail.com>  Tue, 01 Dec 2026 03:52:38 +0530
+
 droiddeck (1.0.4~noble1) noble; urgency=medium
 
   * Files tab: Push here opens a file picker. The picker failed silently on

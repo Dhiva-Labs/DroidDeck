@@ -26,7 +26,7 @@ import 'services/tool_locator.dart';
 import 'services/wireless_service.dart';
 
 /// Shown to MCP clients; keep in step with pubspec.yaml.
-const appVersion = '1.0.4';
+const appVersion = '1.1.0';
 
 /// Overridden with the real instance in main().
 final settingsRepoProvider =

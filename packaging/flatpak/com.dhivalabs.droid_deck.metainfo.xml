@@ -13,6 +13,12 @@
       drag-and-drop push and pull, screenshot, recording and scrcpy screen
       tools, wireless adb pairing with saved devices, and a real interactive
       shell with a quick-actions grid.</p>
+    <p>AI is optional and off by default. Turned on in Settings, a local
+      MCP server lets Claude Code, Codex, OpenCode or any MCP client read
+      logcat, screenshots and the UI tree and, with separate switches,
+      control the device and run shell commands. A built-in assistant
+      explains errors through Ollama or your own Claude or
+      OpenAI-compatible API key.</p>
     <p>The Flatpak uses the adb and scrcpy installed on your system (for
       example the android-tools package), so the adb server and USB access
       stay with the host.</p>
@@ -25,6 +31,7 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-01"/>
     <release version="1.0.4" date="2026-11-03"/>
     <release version="1.0.3" date="2026-10-31"/>
     <release version="1.0.1" date="2026-07-28"/>
