@@ -20,6 +20,16 @@
     it.
 - No new dependencies: HTTP, JSON-RPC and streaming use `dart:io`.
 
+### Fixed
+
+- adb processes no longer outlive DroidDeck. Closing the app, a crash or a
+  kill left `adb logcat` running in the background, still streaming from the
+  phone, along with any recording, transfer or install in progress: adb
+  ignores a closed output pipe, so it never noticed. Every adb now runs under
+  a small `/bin/sh` watchdog that stops it as soon as DroidDeck goes away. In
+  the Flatpak, where adb runs on the host through flatpak-spawn, the host adb
+  is stopped with `flatpak-spawn --watch-bus`.
+
 ## 1.0.4
 
 ### Fixed
