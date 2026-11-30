@@ -18,7 +18,8 @@ The manifest has two modules:
 - **host-tools**: `/app/bin/adb` and `/app/bin/scrcpy`, links to one script
   that runs the host's command of the same name with `flatpak-spawn --host`,
   passing on `TERM` (the interactive shell needs it), `ANDROID_ADB_SERVER_PORT`
-  and `ANDROID_SERIAL`.
+  and `ANDROID_SERIAL`. adb runs with `--watch-bus`, so the host adb stops
+  when its shim does: when DroidDeck exits or stops a stream.
 - **droiddeck**: the installed tree, with the desktop file and icons renamed
   to the app ID, and the AppStream metadata.
 

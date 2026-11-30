@@ -47,10 +47,14 @@ modules:
       # flatpak-spawn passes no environment by default. The app sets TERM
       # for the interactive shell (the device-side pty needs it), and adb
       # honours ANDROID_ADB_SERVER_PORT and ANDROID_SERIAL.
+      # adb gets --watch-bus: when this shim dies (DroidDeck exits, or stops
+      # the stream), the host adb is sent SIGINT instead of streaming on.
+      # scrcpy windows are left to the user, as in the other builds.
       - type: script
         dest-filename: host-tool.sh
         commands:
-          - exec flatpak-spawn --host ${TERM:+"--env=TERM=$TERM"} ${ANDROID_ADB_SERVER_PORT:+"--env=ANDROID_ADB_SERVER_PORT=$ANDROID_ADB_SERVER_PORT"} ${ANDROID_SERIAL:+"--env=ANDROID_SERIAL=$ANDROID_SERIAL"} "$(basename "$0")" "$@"
+          - if [ "$(basename "$0")" = adb ]; then watch=--watch-bus; else watch=; fi
+          - exec flatpak-spawn --host $watch ${TERM:+"--env=TERM=$TERM"} ${ANDROID_ADB_SERVER_PORT:+"--env=ANDROID_ADB_SERVER_PORT=$ANDROID_ADB_SERVER_PORT"} ${ANDROID_SERIAL:+"--env=ANDROID_SERIAL=$ANDROID_SERIAL"} "$(basename "$0")" "$@"
 
   - name: droiddeck
     buildsystem: simple
