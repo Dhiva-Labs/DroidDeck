@@ -18,7 +18,7 @@
 name: adb-deck
 title: DroidDeck
 base: core24
-version: '1.0.4'
+version: '1.1.0'
 summary: ADB command center for your Linux desktop
 description: |
   DroidDeck is a Linux desktop GUI around adb: a live device dashboard,
@@ -34,6 +34,12 @@ description: |
   checksum-verified pull; screenshots and screen recordings; Android 11+
   wireless pairing, tcpip mode and saved devices; and an xterm-style adb
   shell with a quick-actions grid.
+
+  AI is optional and off by default. Turned on in Settings, a local MCP
+  server lets Claude Code, Codex, OpenCode or any MCP client read logcat,
+  screenshots and the UI tree and, with separate switches, tap, type and
+  run shell commands. A built-in assistant explains errors through Ollama
+  or your own Claude or OpenAI-compatible API key.
 
   adb ships inside the snap, so nothing else needs installing. As a strictly
   confined snap it reaches USB devices only through an interface that must

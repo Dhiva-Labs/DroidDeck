@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 ### Added
 
@@ -22,13 +22,23 @@
 
 ### Fixed
 
-- adb processes no longer outlive DroidDeck. Closing the app, a crash or a
-  kill left `adb logcat` running in the background, still streaming from the
-  phone, along with any recording, transfer or install in progress: adb
-  ignores a closed output pipe, so it never noticed. Every adb now runs under
-  a small `/bin/sh` watchdog that stops it as soon as DroidDeck goes away. In
-  the Flatpak, where adb runs on the host through flatpak-spawn, the host adb
-  is stopped with `flatpak-spawn --watch-bus`.
+- adb commands started by DroidDeck no longer outlive it. Closing the app, a
+  crash or a kill left `adb logcat` running in the background, still
+  streaming from the phone, along with any recording, transfer or install in
+  progress: adb ignores a closed output pipe, so it never noticed. Each of
+  them now runs under a small `/bin/sh` watchdog that stops it as soon as
+  DroidDeck goes away. In the Flatpak, where adb runs on the host through
+  flatpak-spawn, the host adb is stopped with `flatpak-spawn --watch-bus`.
+  The adb server itself keeps running, as before (`adb kill-server` stops
+  it).
+
+### Security
+
+- Apps tab: package names reported by the device are checked against
+  Android's naming rule before they reach a local path or an adb command. A
+  hostile device or USB gadget could report a name like
+  `../../.config/autostart` and make **Extract APK** write files outside its
+  folder; such names are now ignored (#12).
 
 ## 1.0.4
 
