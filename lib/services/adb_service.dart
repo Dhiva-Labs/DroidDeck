@@ -63,7 +63,9 @@ Map<String, String> sanitizedEnv({Map<String, String> extra = const {}}) {
 /// unless redirected, hence the copy of stdin on fd 3. On EOF the watcher
 /// sends adb SIGTERM, so adb (or flatpak-spawn, which forwards it to the
 /// host adb) can exit cleanly, then SIGKILL if adb is still running a
-/// second later.
+/// second later. The KILL needs the wrapper (`$$`) alive: until it has
+/// reaped adb, adb's pid cannot be reused, whereas a wrapper killed from
+/// outside leaves adb to another reaper and the pid free for any process.
 ///
 /// The wrapper sets no traps, and DroidDeck never signals it: every stop
 /// goes through the pipe. Forwarding a signal from a trap races with
@@ -81,7 +83,7 @@ child=$!
   while read -r line; do :; done
   if kill -s TERM "$child" 2>/dev/null; then
     sleep 1
-    kill -s KILL "$child" 2>/dev/null
+    kill -0 $$ 2>/dev/null && kill -s KILL "$child" 2>/dev/null
   fi
 } <&3 3<&- >/dev/null 2>&1 &
 watch=$!
