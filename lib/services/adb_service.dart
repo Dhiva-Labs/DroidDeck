@@ -60,25 +60,36 @@ Map<String, String> sanitizedEnv({Map<String, String> extra = const {}}) {
 /// the adb path and its arguments.
 ///
 /// Background jobs get /dev/null as stdin in a non-interactive shell
-/// unless redirected, hence the copy of stdin on fd 3. SIGTERM is forwarded
-/// to adb. A TERM that arrives before adb and the watcher exist is
-/// remembered, not obeyed: a wrapper that died then would leave adb
-/// unwatched.
+/// unless redirected, hence the copy of stdin on fd 3. On EOF the watcher
+/// sends adb SIGTERM, so adb (or flatpak-spawn, which forwards it to the
+/// host adb) can exit cleanly, then SIGKILL if adb is still running a
+/// second later. The KILL needs the wrapper (`$$`) alive: until it has
+/// reaped adb, adb's pid cannot be reused, whereas a wrapper killed from
+/// outside leaves adb to another reaper and the pid free for any process.
+///
+/// The wrapper sets no traps, and DroidDeck never signals it: every stop
+/// goes through the pipe. Forwarding a signal from a trap races with
+/// startup. Under dash, the forked child keeps the wrapper's trap until it
+/// resets its handlers, so a TERM sent in that window is caught by the
+/// child and lost. Under bash, a trapped signal that arrives just before
+/// `wait` blocks is deferred until a child changes state. Either way adb
+/// kept running (#18). A child of a trap-free shell starts with default
+/// handlers, so the watcher's TERM always lands.
 const adbWatchdog = r'''
-trap 'stop=1' TERM
 exec 3<&0
 "$@" <&3 3<&- &
 child=$!
-{ while read -r line; do :; done; kill -s KILL "$child" 2>/dev/null; } <&3 3<&- >/dev/null 2>&1 &
+{
+  while read -r line; do :; done
+  if kill -s TERM "$child" 2>/dev/null; then
+    sleep 1
+    kill -0 $$ 2>/dev/null && kill -s KILL "$child" 2>/dev/null
+  fi
+} <&3 3<&- >/dev/null 2>&1 &
 watch=$!
 exec 3<&-
-trap 'kill -s TERM "$child" 2>/dev/null' TERM
-[ -n "${stop-}" ] && kill -s TERM "$child" 2>/dev/null
-while :; do
-  wait "$child"
-  code=$?
-  kill -0 "$child" 2>/dev/null || break
-done
+wait "$child"
+code=$?
 kill "$watch" 2>/dev/null
 exit "$code"
 ''';
@@ -110,15 +121,14 @@ class GuardedProcess implements Process {
     _inner.stdin.close().catchError((Object _) {});
   }
 
-  /// SIGTERM goes to the wrapper, which forwards it so adb can exit
-  /// cleanly; in the Flatpak, flatpak-spawn passes it on to the host adb.
-  /// Any other signal is a hard stop: closing stdin makes the watchdog
-  /// SIGKILL adb, and the wrapper then exits by itself. The wrapper is
-  /// never signalled directly here: killed before it started its watcher,
-  /// it would leave adb running with nothing watching.
+  /// Every stop, whatever [signal], closes stdin: the watchdog then sends
+  /// adb SIGTERM, and SIGKILL a second later if adb is still running, and
+  /// the wrapper exits once adb has. The signal itself is not passed on,
+  /// because forwarding it through the wrapper races with startup (see
+  /// [adbWatchdog]). Nor is the wrapper signalled: killed before it started
+  /// its watcher, it would leave adb running with nothing watching.
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
-    if (signal == ProcessSignal.sigterm) return _inner.kill(signal);
     final running = !_exited;
     _closeStdin();
     return running;
