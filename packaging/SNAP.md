@@ -45,6 +45,11 @@ snapcraft upload --release=stable adb-deck_1.1.0_arm64.snap
 Upload both files of a version: the store keeps one revision per architecture
 under the same channel.
 
+The store listing is curated on the dashboard (dashboard.snapcraft.io, adb-deck,
+Listing) with "Update metadata on release" off, so an upload does not change
+it. When `description` in `snap/snapcraft.yaml` changes, copy the change into
+the listing by hand.
+
 Bump `version` in `snap/snapcraft.yaml` together with `pubspec.yaml`.
 
 ## Connections users must make

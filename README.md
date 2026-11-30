@@ -98,9 +98,10 @@ a prebuilt one from this repo's Releases page. The script builds the package
 for the architecture of the machine it runs on.
 
 **Other distributions, x86-64 and ARM64:** CI builds these from the same
-release build as the `.deb` and attaches them to every release. They are built on Ubuntu 24.04, so they need a distribution at
-least that new (glibc 2.39): Fedora 40 or later, RHEL/Rocky/Alma 10, openSUSE
-Tumbleweed, current Arch Linux. openSUSE Leap 15 and RHEL 9 are too old. The
+release build as the `.deb` and attaches them to every release since 1.0.4.
+They are built on Ubuntu 24.04, so they need a distribution at least that new
+(glibc 2.39): Fedora 40 or later, RHEL/Rocky/Alma 10, openSUSE Tumbleweed,
+current Arch Linux. openSUSE Leap 15 and RHEL 9 are too old. The
 `.rpm` declares the glibc version it needs, so dnf and zypper refuse a system
 that is too old instead of installing an app that cannot start. Unlike the
 `.deb`, which only recommends adb, the `.rpm` and the Arch package depend on
