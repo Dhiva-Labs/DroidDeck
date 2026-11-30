@@ -177,6 +177,20 @@ void main() {
     expect(_alive(pid), isFalse);
   });
 
+  test('adb still stops when the wrapper is killed from outside', () async {
+    final p = await adb.start(['logcat']);
+    final pid = await fakePid();
+    // Not something DroidDeck does, but a user or the OOM killer might.
+    // DroidDeck sees the wrapper exit and closes the pipe; the watcher,
+    // now outliving the wrapper, still sends adb its TERM.
+    Process.killPid(p.pid, ProcessSignal.sigkill);
+    await p.exitCode;
+    await _until(() => !_alive(pid));
+    expect(_alive(pid), isFalse);
+    await _until(() => _wrappersFor(fake).isEmpty);
+    expect(_wrappersFor(fake), isEmpty, reason: 'the watcher exits too');
+  });
+
   // The cause of #18: a wrapper that traps TERM hands its trap to the child
   // it forks, and a TERM forwarded before the child resets its handlers is
   // swallowed. Neither the wrapper nor adb may catch TERM.
