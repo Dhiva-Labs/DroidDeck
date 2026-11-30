@@ -7,10 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// A fake adb: records its pid, echoes its arguments to stdout and stderr,
 /// then exits with `exit N` or stays running like logcat, as a `sleep`
 /// whose unique duration ([tag]) lets a test find every surviving copy.
+/// `ignore-term` makes it ignore SIGTERM, like a stuck process.
 String _fakeAdb(String tag) => '''#!/bin/sh
 echo \$\$ > "\$(dirname "\$0")/pid"
 echo "out:\$*"; echo "err:\$*" >&2
-case "\$1" in exit) exit "\$2";; esac
+case "\$1" in exit) exit "\$2";; ignore-term) trap '' TERM;; esac
 exec sleep $tag
 ''';
 
@@ -37,6 +38,15 @@ List<int> _fakesAlive(String fake, String tag) {
     }
   }
   return out;
+}
+
+/// The signals [pid] catches, from its `/proc/<pid>/status` (bit n-1 is
+/// signal n).
+int _caught(int pid) {
+  final line = File('/proc/$pid/status')
+      .readAsLinesSync()
+      .firstWhere((l) => l.startsWith('SigCgt:'));
+  return int.parse(line.split(RegExp(r'\s+'))[1], radix: 16);
 }
 
 bool _alive(int pid) {
@@ -146,7 +156,7 @@ void main() {
     expect(await p.exitCode, isNot(0));
   });
 
-  test('SIGTERM is forwarded to adb, which exits cleanly', () async {
+  test('a stop sends adb SIGTERM first, so it can exit cleanly', () async {
     final p = await adb.start(['logcat']);
     final pid = await fakePid();
     p.kill(ProcessSignal.sigterm);
@@ -155,11 +165,37 @@ void main() {
     expect(_alive(pid), isFalse);
   });
 
+  test('an adb that ignores SIGTERM is killed a second later', () async {
+    final p = await adb.start(['ignore-term']);
+    final pid = await fakePid();
+    final sw = Stopwatch()..start();
+    p.kill();
+    expect(await p.exitCode.timeout(const Duration(seconds: 5)), 128 + 9);
+    expect(sw.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 900)),
+        reason: 'TERM gets its grace period before the KILL');
+    await _until(() => !_alive(pid));
+    expect(_alive(pid), isFalse);
+  });
+
+  // The cause of #18: a wrapper that traps TERM hands its trap to the child
+  // it forks, and a TERM forwarded before the child resets its handlers is
+  // swallowed. Neither the wrapper nor adb may catch TERM.
+  test('the wrapper never traps SIGTERM', () async {
+    final p = await adb.start(['logcat']);
+    final pid = await fakePid();
+    const term = 1 << (15 - 1);
+    expect(_caught(p.pid) & term, 0, reason: 'wrapper catches SIGTERM');
+    expect(_caught(pid) & term, 0, reason: 'adb catches SIGTERM');
+    p.kill();
+    await p.exitCode;
+  });
+
   // A stop that lands while the wrapper is still starting adb and its
-  // watcher must not leave adb running unwatched. Process.start resolves
-  // too late to aim reliably at that sub-millisecond window, so this checks
-  // that stops all through startup work; a synchronous driver measured the
-  // race itself (the old wrapper leaked adb at 0.6-1.4 ms, this one never).
+  // watcher must not leave adb running, or the wrapper waiting forever.
+  // Process.start resolves too late to aim reliably at that sub-millisecond
+  // window, so this checks that stops all through startup work; a
+  // synchronous driver measured the races themselves (#18). This sweep is
+  // what caught the TERM race on a loaded CI runner.
   for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigkill]) {
     test('a $signal at any moment during startup still stops adb', () async {
       final survivors = <int>[];
