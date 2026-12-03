@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.dhivalabs.droid_deck</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>DroidDeck</name>
+  <summary>Manage Android devices over adb</summary>
+  <developer id="com.dhivalabs">
+    <name>Dhiva Labs</name>
+  </developer>
+  <description>
+    <p>DroidDeck is a desktop app for adb and scrcpy. It brings the
+      everyday Android development tasks together in one window:</p>
+    <ul>
+      <li>A live device dashboard that follows devices as they connect</li>
+      <li>A logcat viewer with priority, tag, text and package filters</li>
+      <li>An app manager: install, launch, force-stop, uninstall and extract
+        base and split APKs</li>
+      <li>A device file explorer with drag-and-drop push and pull</li>
+      <li>Screenshots, screen recording and scrcpy mirroring</li>
+      <li>Wireless adb pairing with saved devices</li>
+      <li>An interactive shell with a quick-actions grid</li>
+    </ul>
+    <p>AI is optional and off by default. Turned on in Settings, a local
+      MCP server lets Claude Code, Codex, OpenCode or any MCP client read
+      logcat, screenshots and the UI tree and, with separate switches,
+      control the device and run shell commands. A built-in assistant
+      explains errors through Ollama or your own Claude or
+      OpenAI-compatible API key.</p>
+    <p>DroidDeck uses the adb and scrcpy installed on your system (for
+      example the android-tools and scrcpy packages of your distribution),
+      so the adb server, USB access and udev rules stay with the host.
+      Pulled files, extracted APKs and logcat exports go to ~/Downloads,
+      screenshots to ~/Pictures/droiddeck and recordings to ~/Videos.</p>
+  </description>
+  <launchable type="desktop-id">com.dhivalabs.droid_deck.desktop</launchable>
+  <url type="homepage">https://github.com/Dhiva-Labs/DroidDeck</url>
+  <url type="bugtracker">https://github.com/Dhiva-Labs/DroidDeck/issues</url>
+  <url type="vcs-browser">https://github.com/Dhiva-Labs/DroidDeck</url>
+  <url type="help">https://learn.dhivalabs.com/apps/droiddeck/</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#a6ecc4</color>
+    <color type="primary" scheme_preference="dark">#12301f</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Devices: connected devices and their details</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/devices.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Logcat with priority, tag, text and package filters</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/logcat.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Apps: install, launch, stop, uninstall and extract APKs</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/apps.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Files: browse the device and push or pull files</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/files.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Screen: screenshots, recording and scrcpy mirroring</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/screen.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Wireless debugging: pair and reconnect devices</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/wireless.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>An interactive device shell with quick actions</caption>
+      <image>https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/docs/screenshots/shell.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <keywords>
+    <keyword>adb</keyword>
+    <keyword>android</keyword>
+    <keyword>logcat</keyword>
+    <keyword>scrcpy</keyword>
+  </keywords>
+  <releases>
+    <release version="1.1.0" date="2026-12-01">
+      <url type="details">https://github.com/Dhiva-Labs/DroidDeck/releases/tag/v1.1.0</url>
+      <description>
+        <p>Optional AI features, off by default: a local MCP agent bridge
+          and a built-in assistant. adb commands started by DroidDeck no
+          longer outlive it, and package names reported by a device are
+          validated before they reach a local path.</p>
+      </description>
+    </release>
+    <release version="1.0.4" date="2026-11-03"/>
+    <release version="1.0.3" date="2026-10-31"/>
+    <release version="1.0.1" date="2026-07-28"/>
+    <release version="1.0.0" date="2026-07-28"/>
+  </releases>
+</component>

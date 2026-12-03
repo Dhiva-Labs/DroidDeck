@@ -1,0 +1,103 @@
+# DroidDeck on Flathub.
+#
+# Repackages the release .deb (the Flutter build that the upstream CI also
+# turns into the .rpm, Arch package, AppImage and Flatpak bundle). Flutter
+# cannot be built offline on Flathub without vendoring the SDK and every pub
+# package, so the prebuilt release binary is used, as other Flutter apps do.
+#
+# DroidDeck does everything through adb (and scrcpy for mirroring). It ships
+# neither: /app/bin/adb and /app/bin/scrcpy are shims that run the host's
+# with flatpak-spawn --host. The adb server therefore runs on the host with
+# the host's USB access, udev rules and ~/.android keys, and the sandbox gets
+# no device access of its own. See the finish-args comments.
+id: com.dhivalabs.droid_deck
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: droiddeck
+finish-args:
+  # Display; fallback-x11 covers X11-only desktops.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # GPU acceleration for Flutter's renderer.
+  - --device=dri
+  # The app talks to the host adb server on 127.0.0.1:5037 (the adb wire
+  # protocol, for device tracking), adb wireless debugging, the optional
+  # loopback MCP server and the optional AI backends.
+  - --share=network
+  # Runs exactly two host commands, adb and scrcpy, through the shims below
+  # (flatpak-spawn --host). Bundling adb instead does not work: Google ships
+  # no Linux arm64 platform-tools, and a sandboxed adb of another version
+  # would fight the user's host adb server on port 5037 (each kills the
+  # other's server on a version mismatch), while also needing raw USB access.
+  - --talk-name=org.freedesktop.Flatpak
+  # Fixed output folders the app uses. The host adb writes into them (adb
+  # pull, Extract APK, screen recordings, scrcpy -r), so they must be the
+  # same paths inside and outside the sandbox. Files picked to push or
+  # install come from the FileChooser portal or drag and drop, whose
+  # document-portal paths (/run/user/$UID/doc/...) the host adb can read too,
+  # so no wider home access is needed.
+  - --filesystem=~/Downloads:create
+  - --filesystem=~/Pictures/droiddeck:create
+  - --filesystem=~/Videos:create
+modules:
+  - name: host-tools
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 host-tool.sh /app/libexec/droiddeck/host-tool
+      - install -d /app/bin
+      - for c in adb scrcpy; do ln -s ../libexec/droiddeck/host-tool /app/bin/$c; done
+    sources:
+      # flatpak-spawn passes no environment by default. The app sets TERM for
+      # the interactive shell (the device-side pty needs it), and adb honours
+      # ANDROID_ADB_SERVER_PORT and ANDROID_SERIAL. adb gets --watch-bus: when
+      # the shim dies (DroidDeck exits or stops a stream), the host adb gets
+      # SIGINT instead of streaming on.
+      - type: script
+        dest-filename: host-tool.sh
+        commands:
+          - if [ "$(basename "$0")" = adb ]; then watch=--watch-bus; else watch=; fi
+          - exec flatpak-spawn --host $watch ${TERM:+"--env=TERM=$TERM"} ${ANDROID_ADB_SERVER_PORT:+"--env=ANDROID_ADB_SERVER_PORT=$ANDROID_ADB_SERVER_PORT"} ${ANDROID_SERIAL:+"--env=ANDROID_SERIAL=$ANDROID_SERIAL"} "$(basename "$0")" "$@"
+
+  - name: droiddeck
+    buildsystem: simple
+    build-commands:
+      - ar x droiddeck.deb data.tar.zst
+      - tar -xf data.tar.zst ./usr/lib/droiddeck ./usr/share/applications ./usr/share/icons
+      # Flutter finds lib/ and data/ next to its executable.
+      - install -d /app/lib
+      - cp -a usr/lib/droiddeck /app/lib/droiddeck
+      - ln -s ../lib/droiddeck/droid_deck /app/bin/droiddeck
+      - install -Dm644 usr/share/applications/com.dhivalabs.droid_deck.desktop -t /app/share/applications
+      # Development and Utility are both main categories; keep one.
+      - desktop-file-edit --set-icon=com.dhivalabs.droid_deck --remove-category=Utility /app/share/applications/com.dhivalabs.droid_deck.desktop
+      - for s in 128 256 512; do install -Dm644 usr/share/icons/hicolor/${s}x${s}/apps/droiddeck.png /app/share/icons/hicolor/${s}x${s}/apps/com.dhivalabs.droid_deck.png; done
+      - install -Dm644 com.dhivalabs.droid_deck.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        url: https://github.com/Dhiva-Labs/DroidDeck/releases/download/v1.1.0/droiddeck_1.1.0_amd64.deb
+        sha256: 9c6f8581e14e4ea5167010372c0328e943cf3adf2c81caa88d3e46580295873d
+        dest-filename: droiddeck.deb
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/Dhiva-Labs/DroidDeck/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name | endswith("_amd64.deb")) | .browser_download_url
+      - type: file
+        only-arches: [aarch64]
+        url: https://github.com/Dhiva-Labs/DroidDeck/releases/download/v1.1.0/droiddeck_1.1.0_arm64.deb
+        sha256: 616c9ebc689ec85ccc3f86126fb010b36233d42c60f3294c83fdea049c00d9e2
+        dest-filename: droiddeck.deb
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/Dhiva-Labs/DroidDeck/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name | endswith("_arm64.deb")) | .browser_download_url
+      # flatpak-builder installs it to /app/share/licenses/<id>/droiddeck/.
+      - type: file
+        url: https://raw.githubusercontent.com/Dhiva-Labs/DroidDeck/v1.1.0/LICENSE
+        sha256: ccd6a7dff63d179d32c7223101c28baf4dcc402d29c1389d188eda3ba92ae701
+      - type: file
+        path: com.dhivalabs.droid_deck.metainfo.xml
