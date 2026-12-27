@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+### Changed
+
+- Extract APK and Pull check the names a device reports more strictly, and
+  Extract APK always saves inside its own folder.
+
 ## 1.1.0
 
 ### Added

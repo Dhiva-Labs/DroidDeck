@@ -47,7 +47,9 @@ class FsEntry {
         name = name.substring(0, arrow);
       }
     }
-    if (name == '.' || name == '..') return null;
+    // The device chooses this text. A real entry is never named with a "/",
+    // and pulling one such as "x/.." would write outside ~/Downloads.
+    if (name == '.' || name == '..' || name.contains('/')) return null;
     return FsEntry(
       name: name,
       perms: perms,

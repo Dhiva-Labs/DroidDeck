@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/fs_entry.dart';
 import 'adb_service.dart';
 
 class AppPackage {
@@ -127,16 +128,25 @@ class AppManagerService {
     ];
   }
 
-  /// Pulls all APKs (base + splits) for [pkg] into a folder and returns it.
-  Future<String> extractApk(String serial, String pkg) async {
+  /// Pulls all APKs (base + splits) for [pkg] into a folder of its own under
+  /// [root] (by default ~/Downloads/droiddeck-apks) and returns that folder.
+  Future<String> extractApk(String serial, String pkg, {String? root}) async {
     _requireValid(pkg);
     final paths = await apkPaths(serial, pkg);
     if (paths.isEmpty) throw AdbException('no APK paths for $pkg');
     final home = Platform.environment['HOME'] ?? '.';
-    final dest = Directory('$home/Downloads/droiddeck-apks/$pkg');
-    dest.createSync(recursive: true);
-    for (final p in paths) {
-      final r = await _adb.run(['pull', p, dest.path],
+    final base = Directory(root ?? '$home/Downloads/droiddeck-apks')
+      ..createSync(recursive: true);
+    final dest = Directory('${base.path}/$pkg')..createSync();
+    // A link left in place of the folder would send the files elsewhere.
+    if (dest.resolveSymbolicLinksSync() !=
+        '${base.resolveSymbolicLinksSync()}/$pkg') {
+      throw AdbException('${dest.path} is a link to another folder');
+    }
+    // Check every path before pulling any: the device chooses these too.
+    final targets = {for (final p in paths) p: _apkTarget(dest, p)};
+    for (final MapEntry(key: p, value: target) in targets.entries) {
+      final r = await _adb.run(['pull', p, target],
           serial: serial, timeout: const Duration(minutes: 5));
       if (!r.ok) throw AdbException('pull $p failed: ${r.error}');
     }
@@ -176,6 +186,18 @@ final RegExp _packageName =
 
 bool isValidPackageName(String pkg) =>
     pkg.length <= 255 && _packageName.hasMatch(pkg);
+
+/// Where the APK at [devicePath] is saved: a file directly inside [dest],
+/// named after the last part of the path.
+String _apkTarget(Directory dest, String devicePath) {
+  final name = devicePath.substring(devicePath.lastIndexOf('/') + 1);
+  if (!devicePath.startsWith('/') ||
+      !name.endsWith('.apk') ||
+      entryNameError(name) != null) {
+    throw AdbException('refusing to save invalid APK path "$devicePath"');
+  }
+  return '${dest.path}/$name';
+}
 
 void _requireValid(String pkg) {
   if (!isValidPackageName(pkg)) {
