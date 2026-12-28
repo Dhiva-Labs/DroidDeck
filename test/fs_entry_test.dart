@@ -62,6 +62,17 @@ drwxr-xr-x 2 root root 4096 2026-07-01 10:00 Download
     expect(list.first.isDir, isTrue); // dir-first sort
   });
 
+  test('skips names that are paths', () {
+    const listing = '''
+drwxr-xr-x 2 root root 4096 2026-07-01 10:00 x/..
+drwxr-xr-x 2 root root 4096 2026-07-01 10:00 ../../.config
+lrwxrwxrwx 1 root root 21 2026-07-01 10:00 sdcard -> /storage/self/primary
+''';
+    final list = FsEntry.parseListing(listing);
+    expect(list.map((e) => e.name).toList(), ['sdcard']);
+    expect(list.single.linkTarget, '/storage/self/primary');
+  });
+
   test('path helpers', () {
     expect(joinDevicePath('/', 'sdcard'), '/sdcard');
     expect(joinDevicePath('/sdcard', 'Download'), '/sdcard/Download');
